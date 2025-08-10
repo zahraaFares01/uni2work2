@@ -63,6 +63,29 @@ class DashboardController extends Controller
     {
         $student = $user->student;
         
+        // If user has student role but no student profile, create one
+        if (!$student && $user->role === 'student') {
+            $student = Student::create([
+                'user_id' => $user->id,
+                'phone' => null,
+                'location' => null,
+                'graduation_year' => null,
+                'degree_type' => null,
+                'major' => null,
+                'gpa' => null,
+                'bio' => null,
+                'profile_picture' => null,
+                'resume_url' => null,
+                'linkedin_url' => null,
+                'social_links' => null,
+                'university_id' => null
+            ]);
+            
+            // Refresh the relationship
+            $user->load('student');
+            $student = $user->student;
+        }
+        
         if (!$student) {
             return ['error' => 'Student profile not found'];
         }
@@ -74,7 +97,8 @@ class DashboardController extends Controller
                 'university' => $student->university->name ?? 'Not set',
                 'major' => $student->major ?? 'Not set',
                 'graduation_year' => $student->graduation_year ?? 'Not set',
-                'gpa' => $student->gpa ?? 'Not set'
+                'gpa' => $student->gpa ?? 'Not set',
+                'profile_complete' => $this->calculateProfileCompleteness($student)
             ],
             'applications' => [
                 'total' => $student->applications()->count(),
@@ -574,5 +598,44 @@ class DashboardController extends Controller
             default:
                 return [now()->subMonth(), now()];
         }
+    }
+
+    /**
+     * Calculate profile completeness percentage for a student
+     */
+    private function calculateProfileCompleteness($student): int
+    {
+        $fields = [
+            'phone',
+            'location', 
+            'graduation_year',
+            'degree_type',
+            'major',
+            'gpa',
+            'bio',
+            'university_id'
+        ];
+        
+        $completedFields = 0;
+        $totalFields = count($fields);
+        
+        foreach ($fields as $field) {
+            if (!empty($student->$field)) {
+                $completedFields++;
+            }
+        }
+        
+        // Add bonus points for having skills and profile picture
+        if ($student->skills()->count() > 0) {
+            $completedFields += 0.5;
+            $totalFields += 0.5;
+        }
+        
+        if (!empty($student->profile_picture)) {
+            $completedFields += 0.5;
+            $totalFields += 0.5;
+        }
+        
+        return $totalFields > 0 ? round(($completedFields / $totalFields) * 100) : 0;
     }
 } 
