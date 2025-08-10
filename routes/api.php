@@ -6,6 +6,7 @@ use App\Http\Controllers\{
     AIJobFitController,
     ChatController,
     CalendarController,
+    DashboardController,
     NotificationController,
     SkillAssessmentController,
     JobMatchingController,
@@ -26,6 +27,12 @@ use App\Http\Controllers\{
 
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
+});
+
+// Dashboard routes
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/dashboard', [DashboardController::class, 'index']);
+    Route::get('/dashboard/analytics', [DashboardController::class, 'analytics']);
 });
 
 // Public routes (if any)
@@ -215,18 +222,42 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     Route::middleware(['role:student'])->prefix('student')->group(function () {
         Route::get('/dashboard', function (Request $request) {
             $user = $request->user();
+            $student = $user->student;
+            
+            // Create student profile if it doesn't exist
+            if (!$student) {
+                $student = \App\Models\Student::create(['user_id' => $user->id]);
+                $user->load('student');
+                $student = $user->student;
+            }
+            
             return response()->json([
                 'message' => 'Student dashboard data',
-                'recent_applications' => $user->student->applications()->latest()->limit(5)->get(),
-                'skill_recommendations' => $user->student->skills()->with('skill')->get(),
-                'upcoming_interviews' => $user->student->interviews()->where('scheduled_at', '>', now())->get()
+                'recent_applications' => $student->applications()->latest()->limit(5)->get(),
+                'skill_recommendations' => $student->skills()->with('skill')->get(),
+                'upcoming_interviews' => $student->interviews()->where('scheduled_at', '>', now())->get()
             ]);
         });
         
         Route::get('/profile-completeness', function (Request $request) {
             $user = $request->user();
             $student = $user->student;
-            $completeness = calculateProfileCompleteness($student);
+            
+            // Create student profile if it doesn't exist
+            if (!$student) {
+                $student = \App\Models\Student::create(['user_id' => $user->id]);
+                $user->load('student');
+                $student = $user->student;
+            }
+            
+            // Simple completeness calculation
+            $fields = ['phone', 'location', 'graduation_year', 'degree_type', 'major', 'university_id'];
+            $completed = 0;
+            foreach ($fields as $field) {
+                if (!empty($student->$field)) $completed++;
+            }
+            $completeness = round(($completed / count($fields)) * 100);
+            
             return response()->json(['completeness_percentage' => $completeness]);
         });
     });
@@ -235,19 +266,37 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     Route::middleware(['role:employer'])->prefix('employer')->group(function () {
         Route::get('/dashboard', function (Request $request) {
             $user = $request->user();
+            $employer = $user->employer;
+            
+            if (!$employer) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Employer profile not found. Please complete your employer registration.'
+                ], 404);
+            }
+            
             return response()->json([
                 'message' => 'Employer dashboard data',
-                'active_jobs' => $user->employer->jobListings()->where('is_active', true)->count(),
-                'recent_applications' => $user->employer->jobListings()->with('applications')->get(),
-                'interview_schedule' => \App\Models\StudentInterview::where('employer_id', $user->employer->id)->get()
+                'active_jobs' => $employer->jobListings()->where('is_active', true)->count(),
+                'recent_applications' => $employer->jobListings()->with('applications')->get(),
+                'interview_schedule' => \App\Models\StudentInterview::where('employer_id', $employer->id)->get()
             ]);
         });
         
         Route::get('/analytics', function (Request $request) {
             $user = $request->user();
+            $employer = $user->employer;
+            
+            if (!$employer) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Employer profile not found'
+                ], 404);
+            }
+            
             return response()->json([
-                'job_views' => $user->employer->jobListings()->sum('view_count'),
-                'applications_received' => $user->employer->jobListings()->withCount('applications')->get()->sum('applications_count'),
+                'job_views' => $employer->jobListings()->sum('view_count'),
+                'applications_received' => $employer->jobListings()->withCount('applications')->get()->sum('applications_count'),
                 'hiring_rate' => calculateHiringRate($user->employer)
             ]);
         });

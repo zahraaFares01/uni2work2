@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -8,7 +9,21 @@ Route::get('/', function () {
 });
 
 Route::get('/dashboard', function () {
-    return view('dashboard');
+    $user = auth()->user();
+    
+    // Redirect to appropriate dashboard based on role
+    switch ($user->role) {
+        case 'student':
+            return view('student-dashboard');
+        case 'employer':
+            return view('employer-dashboard');
+        case 'university_admin':
+            return view('admin-dashboard');
+        case 'platform_admin':
+            return view('admin-dashboard');
+        default:
+            return view('dashboard');
+    }
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
